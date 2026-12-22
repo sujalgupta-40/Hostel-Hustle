@@ -37,11 +37,14 @@ body,
 #root {
   margin: 0;
   padding: 0;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
   width: 100%;
 }
 
 body {
+  height: 100vh;
+  height: 100dvh;
   font-family: var(--font-pixel);
   color: var(--ink);
   background-color: var(--bg-deep);
@@ -53,7 +56,7 @@ body {
       transparent 2px,
       transparent 8px
     );
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 button {
@@ -62,18 +65,22 @@ button {
 }
 
 .app-shell {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(8px, 1.8vw, 18px);
-  gap: 8px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: stretch;
+  overflow: hidden;
+  padding: clamp(4px, 0.9vh, 12px) clamp(6px, 1vw, 18px);
+  gap: clamp(4px, 0.8vh, 8px);
 }
 
 .top-bar {
-  width: min(100%, 940px);
+  width: min(100%, 1440px);
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -189,10 +196,15 @@ button {
 }
 
 .stage-wrap {
-  width: min(100%, 940px);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  width: min(100%, 1440px);
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(4px, 0.7vh, 8px);
+}
+
+.stage-wrap--menu {
+  grid-template-rows: minmax(0, 1fr);
 }
 
 @media (max-width: 640px) {

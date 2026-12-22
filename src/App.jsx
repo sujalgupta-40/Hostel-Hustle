@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import GameHUD from './components/GameHUD.jsx';
 import GameOver from './components/GameOver.jsx';
 import InteractionPrompt from './components/InteractionPrompt.jsx';
@@ -6,15 +6,23 @@ import MainMenu from './components/MainMenu.jsx';
 import PauseMenu from './components/PauseMenu.jsx';
 import RoommateDialog from './components/RoommateDialog.jsx';
 import { GameEngine } from './game/GameEngine.js';
-import { INITIAL_STATS, OBJECTIVE_TEXT, TOTAL_TIME_SECONDS } from './game/GameState.js';
+import {
+  INITIAL_STATS,
+  OBJECTIVE_TEXT,
+  TOTAL_TIME_SECONDS,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from './game/GameState.js';
 import { createPixelRenderer } from './game/PixelArt.js';
 import { audioService } from './services/audioService.js';
 
 export default function App() {
   const canvasRef = useRef(null);
+  const canvasAreaRef = useRef(null);
   const engineRef = useRef(null);
 
   const [muted, setMuted] = useState(false);
+  const [canvasSize, setCanvasSize] = useState(null);
   const [hud, setHud] = useState({
     phase: 'menu',
     stats: { ...INITIAL_STATS },
@@ -53,6 +61,41 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const area = canvasAreaRef.current;
+    if (!area) return undefined;
+
+    const updateCanvasSize = () => {
+      const { width, height } = area.getBoundingClientRect();
+      const scale = Math.max(
+        0,
+        Math.min((width - 8) / WORLD_WIDTH, (height - 8) / WORLD_HEIGHT)
+      );
+      const nextSize = {
+        width: WORLD_WIDTH * scale + 8,
+        height: WORLD_HEIGHT * scale + 8,
+      };
+
+      setCanvasSize((current) => (
+        current &&
+        Math.abs(current.width - nextSize.width) < 0.25 &&
+        Math.abs(current.height - nextSize.height) < 0.25
+          ? current
+          : nextSize
+      ));
+    };
+
+    updateCanvasSize();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateCanvasSize);
+      return () => window.removeEventListener('resize', updateCanvasSize);
+    }
+
+    const observer = new ResizeObserver(updateCanvasSize);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [hud.phase]);
 
   const handleToggleMute = () => {
     const nextMuted = audioService.toggleMute();
@@ -101,7 +144,7 @@ export default function App() {
         </div>
       </header>
 
-      <section className="stage-wrap">
+      <section className={`stage-wrap${hud.phase === 'menu' ? ' stage-wrap--menu' : ''}`}>
         {hud.phase !== 'menu' && (
           <GameHUD
             stats={hud.stats}
@@ -119,43 +162,48 @@ export default function App() {
           />
         )}
 
-        <div className="canvas-frame">
-          <canvas
-            ref={canvasRef}
-            className="game-canvas"
-            aria-label="Hostel Hustle top-down pixel-art hostel room"
-          />
-
-          {hud.phase === 'menu' && (
-            <MainMenu onPlay={() => engineRef.current?.startNewGame()} />
-          )}
-
-          {hud.phase === 'paused' && (
-            <PauseMenu
-              onResume={() => engineRef.current?.togglePause()}
-              onRestart={() => engineRef.current?.startNewGame()}
-              onMenu={() => engineRef.current?.returnToMenu()}
+        <div className="canvas-area" ref={canvasAreaRef}>
+          <div
+            className="canvas-frame"
+            style={canvasSize ? { width: `${canvasSize.width}px`, height: `${canvasSize.height}px` } : undefined}
+          >
+            <canvas
+              ref={canvasRef}
+              className="game-canvas"
+              aria-label="Hostel Hustle top-down pixel-art hostel room"
             />
-          )}
 
-          {hud.phase === 'dialog' && (
-            <RoommateDialog
-              dialog={hud.activeDialog}
-              preparedFood={hud.preparedFood}
-              onChoose={(choiceId) => engineRef.current?.selectDialogChoice(choiceId)}
-              onKitchenAction={(actionType) => engineRef.current?.selectKitchenAction(actionType)}
-              onCancel={() => engineRef.current?.closeDialog(true)}
-              onClose={() => engineRef.current?.closeDialog(false)}
-            />
-          )}
+            {hud.phase === 'menu' && (
+              <MainMenu onPlay={() => engineRef.current?.startNewGame()} />
+            )}
 
-          {hud.phase === 'gameover' && (
-            <GameOver
-              ending={hud.ending}
-              onRestart={() => engineRef.current?.startNewGame()}
-              onMenu={() => engineRef.current?.returnToMenu()}
-            />
-          )}
+            {hud.phase === 'paused' && (
+              <PauseMenu
+                onResume={() => engineRef.current?.togglePause()}
+                onRestart={() => engineRef.current?.startNewGame()}
+                onMenu={() => engineRef.current?.returnToMenu()}
+              />
+            )}
+
+            {hud.phase === 'dialog' && (
+              <RoommateDialog
+                dialog={hud.activeDialog}
+                preparedFood={hud.preparedFood}
+                onChoose={(choiceId) => engineRef.current?.selectDialogChoice(choiceId)}
+                onKitchenAction={(actionType) => engineRef.current?.selectKitchenAction(actionType)}
+                onCancel={() => engineRef.current?.closeDialog(true)}
+                onClose={() => engineRef.current?.closeDialog(false)}
+              />
+            )}
+
+            {hud.phase === 'gameover' && (
+              <GameOver
+                ending={hud.ending}
+                onRestart={() => engineRef.current?.startNewGame()}
+                onMenu={() => engineRef.current?.returnToMenu()}
+              />
+            )}
+          </div>
         </div>
       </section>
 
