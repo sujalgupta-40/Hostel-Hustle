@@ -115,7 +115,7 @@ export function updateRoommateMovement(rahul, player, dt, shouldApproach, allowA
   }
 
   // Talking / chatting with visiting friend holds position
-  if (rahul.mode === 'talking' || rahul.mode === 'chatting_friend') {
+  if (rahul.mode === 'talking' || rahul.mode === 'chatting_friend' || rahul.mode === 'worried') {
     rahul.isMoving = false;
     return { arrivedAtPlayer: false };
   }

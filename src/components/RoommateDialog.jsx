@@ -7,6 +7,7 @@ function EffectChips({ effects }) {
   if (effects.energy) items.push(['Energy', effects.energy, '']);
   if (effects.focus) items.push(['Focus', effects.focus, '']);
   if (effects.mood) items.push(['Mood', effects.mood, '']);
+  if (effects.relationship) items.push(['Rahul Bond', effects.relationship, '']);
   if (effects.time) items.push(['Time', effects.time, 's']);
 
   if (!items.length) return null;
@@ -319,6 +320,67 @@ export default function RoommateDialog({
               <div className="menu-actions menu-actions--row">
                 <button type="button" className="pixel-btn pixel-btn--primary" onClick={onClose}>
                   Back To Room
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (dialog.type === 'emergency') {
+    const { event, selectedChoice } = dialog;
+    return (
+      <div className="overlay-backdrop">
+        <div className="dialog-card dialog-card--emergency" role="dialog" aria-modal="true" aria-label="Hostel emergency">
+          <div className="dialog-head">
+            <StudentAvatar shirtMain="#d45a44" shirtHi="#3d6385" skin="#e6b085" hair="#2d1b14" />
+            <div>
+              <div className="dialog-meta">
+                <span className="dialog-source dialog-source--emergency">Urgent · Hostel Emergency</span>
+                <span className="dialog-situation">Press ESC to close</span>
+              </div>
+              <h3 className="dialog-title">Rahul needs your help</h3>
+            </div>
+          </div>
+
+          <div className="emergency-alert">
+            His friend is locked out late in the evening and urgently needs the hostel warden.
+          </div>
+          <div className="dialog-bubble dialog-bubble--emergency">&ldquo;{event.dialogue}&rdquo;</div>
+
+          {!selectedChoice ? (
+            <>
+              <div className="choice-list">
+                {event.choices.map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    className="choice-btn"
+                    onClick={() => onChoose(choice.id)}
+                  >
+                    <span className="choice-top">{choice.label}</span>
+                    <span className="choice-desc">{choice.description}</span>
+                    <EffectChips effects={choice.effects} />
+                  </button>
+                ))}
+              </div>
+              <div className="menu-actions menu-actions--row">
+                <button type="button" className="pixel-btn pixel-btn--sm" onClick={onCancel}>
+                  Close (ESC)
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="dialog-bubble">{selectedChoice.outcome}</div>
+              <EffectChips effects={selectedChoice.effects} />
+              <div className="menu-actions menu-actions--row">
+                <button type="button" className="pixel-btn pixel-btn--primary" onClick={onClose}>
+                  {selectedChoice.id === 'ignore_emergency'
+                    ? 'Leave Rahul waiting'
+                    : 'Back to Work'}
                 </button>
               </div>
             </>

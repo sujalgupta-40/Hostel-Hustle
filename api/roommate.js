@@ -5,6 +5,15 @@
  */
 
 const DEFAULT_MODEL = 'gemini-2.0-flash';
+const TOTAL_TIME_SECONDS = 600;
+const MEMORY_ACTIONS = new Set([
+  'accept_invitation',
+  'decline_invitation',
+  'accept_help',
+  'socialise',
+  'game',
+  'other',
+]);
 
 function clampNum(value, min, max, fallback = 0) {
   const num = Number(value);
@@ -40,6 +49,7 @@ function validateEventPayload(raw) {
       label: sanitizeText(choice?.label, 48, `Option ${idx + 1}`),
       description: sanitizeText(choice?.description, 110, 'Respond to Rahul.'),
       outcome: sanitizeText(choice?.outcome, 160, 'Rahul nods and wanders back to the hallway.'),
+      memoryAction: MEMORY_ACTIONS.has(choice?.memoryAction) ? choice.memoryAction : 'other',
       effects: {
         energy: clampNum(fx.energy, -25, 25, 0),
         focus: clampNum(fx.focus, -25, 25, 0),
@@ -79,11 +89,31 @@ function buildPrompt(context) {
   const energy = clampNum(context?.energy, 0, 100, 75);
   const focus = clampNum(context?.focus, 0, 100, 70);
   const productivity = clampNum(context?.productivity, 0, 100, 0);
-  const remainingTime = clampNum(context?.remainingTime, 0, 300, 180);
+  const remainingTime = clampNum(context?.remainingTime, 0, TOTAL_TIME_SECONDS, 360);
   const objective = sanitizeText(context?.objective, 120, 'Complete assignment before midnight.');
   const history = Array.isArray(context?.previousInteractions)
     ? context.previousInteractions.slice(-5).map((item) => sanitizeText(item, 60, '')).filter(Boolean)
     : [];
+  const memory = context?.rahulMemory && typeof context.rahulMemory === 'object'
+    ? context.rahulMemory
+    : {};
+  const memoryCount = (key) => clampNum(memory[key], 0, 1000, 0);
+  const ignoredRahul = memoryCount('ignoredRahul');
+  const emergenciesHelped = memoryCount('emergenciesHelped');
+  const invitationsAccepted = memoryCount('invitationsAccepted');
+  const gamingSessions = memoryCount('gamingSessions');
+  const socialSessions = memoryCount('socialSessions');
+  const helpAccepted = memoryCount('helpAccepted');
+  const studySessions = memoryCount('studySessions');
+  const memoryGuidance = [
+    ignoredRahul >= 2 ? 'The player has turned you down repeatedly; be a little less pushy and gently acknowledge it.' : '',
+    emergenciesHelped > 0 ? 'The player helped you during the hostel emergency; be more supportive and grateful.' : '',
+    invitationsAccepted >= 2 ? 'The player often accepts invitations; offer a social or gaming invitation more often.' : '',
+    gamingSessions > 0 || socialSessions > 0 ? 'Recall that you have already spent social time together; do not repeat the same activity.' : '',
+    helpAccepted > 0 ? 'The player has accepted your help before; you can naturally offer useful help again.' : '',
+    studySessions >= 4 ? 'Recognize the player’s consistent studying and occasionally encourage them.' : '',
+    energy < 28 || focus < 28 ? 'The player is exhausted; consider suggesting a short break.' : '',
+  ].filter(Boolean);
 
   return `You are generating ONE funny, relatable college hostel encounter for Rahul, the player's AI roommate in a 2D pixel-art game called "Hostel Hustle".
 
@@ -97,14 +127,18 @@ Current player game state:
 - Energy: ${energy}/100
 - Focus: ${focus}/100
 - Productivity (assignment progress): ${productivity}/100
-- Remaining Time: ${remainingTime} seconds (out of 300)
+- Remaining Time: ${remainingTime} seconds (out of ${TOTAL_TIME_SECONDS})
 - Current Objective: ${objective}
 - Recent interactions: ${history.length > 0 ? history.join(' | ') : 'None yet'}
+- Persistent Rahul memory this game: ${memoryCount('interactions')} conversations, ${emergenciesHelped} emergency helps, ${ignoredRahul} ignored/declined approaches, ${invitationsAccepted} accepted invitations, ${gamingSessions} gaming sessions, ${socialSessions} social hangouts, ${helpAccepted} accepted offers of help, ${studySessions} completed study sessions.
+- Behaviour guidance: ${memoryGuidance.length > 0 ? memoryGuidance.join(' ') : 'Keep Rahul friendly and react naturally to the current situation.'}
 
 Rules:
 - Tailor Rahul's dialogue to the player's actual energy, focus, productivity, and remaining time.
+- Use the memory and recent interactions to acknowledge the player's behaviour naturally, without repeating a recent event.
 - Provide EXACTLY 3 meaningful choices with realistic, balanced tradeoffs.
 - Keep text punchy, natural, Indian/campus-hostel-flavored English ("bro", "canteen", "chai", "Maggi", "Wi-Fi", etc. — tasteful & funny).
+- Each choice must include memoryAction. This is classification only, not a gameplay effect: use "accept_invitation", "decline_invitation", "accept_help", "socialise", "game", or "other" to describe the selected choice's intent.
 - Return STRICT JSON ONLY (no markdown fences) matching this exact shape:
 {
   "title": "Short 2-4 word event title",
@@ -116,10 +150,11 @@ Rules:
       "label": "Short button label (3-6 words)",
       "description": "Brief hint of risk/reward",
       "outcome": "Funny 1-sentence result after picking this",
+      "memoryAction": "other",
       "effects": { "energy": 0, "focus": 0, "productivity": 0, "time": -12 }
     },
-    { "id": "opt2", "label": "...", "description": "...", "outcome": "...", "effects": { "energy": 0, "focus": 0, "productivity": 0, "time": -8 } },
-    { "id": "opt3", "label": "...", "description": "...", "outcome": "...", "effects": { "energy": 0, "focus": 0, "productivity": 0, "time": -5 } }
+    { "id": "opt2", "label": "...", "description": "...", "outcome": "...", "memoryAction": "other", "effects": { "energy": 0, "focus": 0, "productivity": 0, "time": -8 } },
+    { "id": "opt3", "label": "...", "description": "...", "outcome": "...", "memoryAction": "other", "effects": { "energy": 0, "focus": 0, "productivity": 0, "time": -5 } }
   ]
 }
 

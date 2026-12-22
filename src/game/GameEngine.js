@@ -6,8 +6,10 @@ import {
   ACTION_CONFIG,
   createInitialGameData,
   evaluateEnding,
+  OBJECTIVE_TEXT,
   PASSIVE_DRAIN,
   STAT_LIMITS,
+  TOTAL_TIME_SECONDS,
 } from './GameState.js';
 import {
   applyStatEffects,
@@ -33,6 +35,83 @@ const MOVE_KEYS = new Set([
   'ArrowLeft',
   'ArrowRight',
 ]);
+
+const ROOMMATE_EVENT_CUTOFF_SECONDS = TOTAL_TIME_SECONDS * 0.08;
+const FRIEND_EVENT_CUTOFF_SECONDS = TOTAL_TIME_SECONDS * 0.1;
+
+const ROOMMATE_MEMORY_ACTIONS = new Set([
+  'accept_invitation',
+  'decline_invitation',
+  'accept_help',
+  'socialise',
+  'game',
+]);
+
+const FALLBACK_MEMORY_ACTIONS = {
+  go_canteen: 'socialise',
+  refuse_politely: 'decline_invitation',
+  ask_food: 'accept_help',
+  refuse_laptop: 'decline_invitation',
+  join_match: 'game',
+  ignore_him: 'decline_invitation',
+  explain_deadline: 'accept_help',
+  review_together: 'accept_help',
+  snap_photo: 'accept_help',
+  jam_one_song: 'game',
+  take_deal: 'accept_help',
+  just_tea: 'accept_help',
+  decline_maggi: 'decline_invitation',
+};
+
+const FRIEND_DISTRACTION_CHOICES = new Set([
+  'play_match',
+  'chat_briefly',
+  'go_terrace',
+  'talk_in_room',
+]);
+
+function getRoommateMemoryAction(event, choice) {
+  if (ROOMMATE_MEMORY_ACTIONS.has(choice.memoryAction) && choice.memoryAction !== 'other') {
+    return choice.memoryAction;
+  }
+  if (FALLBACK_MEMORY_ACTIONS[choice.id]) return FALLBACK_MEMORY_ACTIONS[choice.id];
+
+  const choiceText = `${event.title} ${event.dialogue} ${choice.label}`.toLowerCase();
+  if (/\b(no thanks|decline|refuse|ignore|stay focused|keep studying)\b/.test(choiceText)) {
+    return 'decline_invitation';
+  }
+  return 'other';
+}
+
+const AI_ROOMMATE_EFFECTS = [
+  { energy: -2, focus: 4, mood: 1, productivity: 3, time: -8 },
+  { energy: 2, focus: -2, mood: 1, productivity: 0, time: -12 },
+  { energy: 0, focus: 6, mood: 2, productivity: 1, time: -5 },
+];
+
+const HOSTEL_EMERGENCY_CHOICES = [
+  {
+    id: 'contact_warden',
+    label: 'Help Rahul contact the warden',
+    description: 'Call the warden together. Takes a little time and earns Rahul’s trust.',
+    outcome: 'You helped Rahul reach the warden, who arranged to let his friend back in. Rahul is grateful.',
+    effects: { focus: -2, mood: 4, relationship: 10, time: -18 },
+  },
+  {
+    id: 'go_to_security',
+    label: 'Go with Rahul to the security desk',
+    description: 'Resolve it in person. This takes longer, but gets help directly.',
+    outcome: 'You and Rahul found the guard and got his friend safely back inside.',
+    effects: { energy: -4, mood: 2, time: -32 },
+  },
+  {
+    id: 'ignore_emergency',
+    label: 'Ignore Rahul and continue studying',
+    description: 'Rahul is disappointed. The emergency stays unresolved and studying remains blocked.',
+    outcome: 'Rahul looks disappointed. His friend is still locked out, and he will ask you again.',
+    effects: { mood: -12, relationship: -8 },
+  },
+];
 
 // Action stage target & return coordinates (Chair centered directly under Study Table!)
 const ACTION_SPOTS = {
@@ -78,6 +157,7 @@ export class GameEngine {
     this.hudSyncAccum = 0;
     this.running = false;
     this.requestToken = 0;
+    this.roommateRequestController = null;
     this.friendSpawnCount = 0;
 
     this.onKeyDown = this.onKeyDown.bind(this);
@@ -102,7 +182,7 @@ export class GameEngine {
 
   destroy() {
     this.running = false;
-    this.requestToken += 1;
+    this.invalidateRoommateRequest();
     if (this.rafId !== null) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -117,7 +197,7 @@ export class GameEngine {
     audioService.unlockAndStartAmbience();
     audioService.play('button');
     resetRoommateHistory();
-    this.requestToken += 1;
+    this.invalidateRoommateRequest();
     this.friendSpawnCount = 0;
     this.keys.clear();
 
@@ -140,7 +220,7 @@ export class GameEngine {
 
   returnToMenu() {
     audioService.play('button');
-    this.requestToken += 1;
+    this.invalidateRoommateRequest();
     this.keys.clear();
     this.state = {
       ...createInitialGameData('menu'),
@@ -154,6 +234,7 @@ export class GameEngine {
 
   togglePause() {
     if (this.state.phase === 'playing') {
+      if (this.state.aiLoading) this.cancelRoommateRequest();
       audioService.play('button');
       this.state.phase = 'paused';
       this.keys.clear();
@@ -201,6 +282,11 @@ export class GameEngine {
 
     // Rahul dialogue ONLY triggers when standing close to Rahul!
     if (nearbyObject.type === 'rahul') {
+      if (this.state.emergencyStatus === 'active') {
+        this.openHostelEmergencyDialog();
+        return;
+      }
+      if (this.state.aiLoading) return;
       this.triggerRoommateEvent(false);
       return;
     }
@@ -258,6 +344,7 @@ export class GameEngine {
       choices: PHONE_CHOICES,
       selectedChoice: null,
     };
+    this.state.phoneDialogStartedAt = this.state.elapsed;
     this.state.phase = 'dialog';
     this.keys.clear();
     this.state.player.isMoving = false;
@@ -362,6 +449,11 @@ export class GameEngine {
       typeSoundAccum: 0,
     };
 
+    if (type === 'study' && !this.state.studyStarted) {
+      this.state.studyStarted = true;
+      this.state.emergencyTriggerTimer = 55 + Math.random() * 55;
+    }
+
     this.state.totalInteractions += 1;
 
     if (type === 'study') {
@@ -442,6 +534,7 @@ export class GameEngine {
       this.state.remainingTime = Math.max(0, this.state.remainingTime - action.gameTimeCost * frac);
 
       if (action.type === 'study') {
+        this.state.activityStats.studySeconds += stepDt;
         const out = action.studyOutcome;
         // Gradually advance productivity AND drain stats so progress visibly reflects condition!
         applyStatEffects(this.state, {
@@ -457,6 +550,7 @@ export class GameEngine {
           audioService.play('type');
         }
       } else if (action.type === 'sleep') {
+        this.state.activityStats.restingSeconds += stepDt;
         const cfg = ACTION_CONFIG.sleep;
         applyStatEffects(this.state, {
           energy: cfg.energyGain * frac,
@@ -466,6 +560,7 @@ export class GameEngine {
         this.state.screenTint = 0.28;
         this.state.screenTintColor = '#1e1938';
       } else if (action.type === 'eat_maggi') {
+        this.state.activityStats.eatingSeconds += stepDt;
         const cfg = ACTION_CONFIG.eat_maggi;
         applyStatEffects(this.state, {
           energy: cfg.energyGain * frac,
@@ -474,6 +569,7 @@ export class GameEngine {
           time: 0,
         });
       } else if (action.type === 'eat_chai') {
+        this.state.activityStats.eatingSeconds += stepDt;
         const cfg = ACTION_CONFIG.eat_chai;
         applyStatEffects(this.state, {
           energy: cfg.energyGain * frac,
@@ -530,6 +626,7 @@ export class GameEngine {
         const out = action.studyOutcome;
         const effPct = Math.round(out.efficiency * 100);
         s.studyStreak += 1;
+        s.rahulMemory.studySessions += 1;
         this.recordHistory(`Studied (+${out.productivityGain}% at ${effPct}% eff)`);
         this.spawnPopup(486, 118, `+${out.productivityGain}% Work`, out.efficiency >= 0.65 ? '#7de372' : '#ffd166');
         this.setToast(
@@ -589,11 +686,7 @@ export class GameEngine {
   }
 
   async triggerRoommateEvent(isInterruption) {
-    if (this.state.aiLoading) {
-      this.setToast('Rahul is thinking of something to say...', 'hint', 2.0);
-      this.emitHud(true);
-      return;
-    }
+    if (this.state.aiLoading || this.state.emergencyStatus === 'active') return;
 
     if (!isInterruption && this.state.roommateCooldown > 0) {
       audioService.play('warn');
@@ -625,6 +718,8 @@ export class GameEngine {
     this.emitHud(true);
 
     const token = ++this.requestToken;
+    const controller = new AbortController();
+    this.roommateRequestController = controller;
     const historyExtras = [...this.state.interactionHistory.slice(-5)];
     if (this.state.friend) {
       historyExtras.push(`Friend ${this.state.friend.label} is currently visiting Room 204.`);
@@ -638,9 +733,20 @@ export class GameEngine {
       remainingTime: Math.round(this.state.remainingTime),
       objective: this.state.objective,
       previousInteractions: historyExtras,
+      rahulMemory: {
+        interactions: this.state.rahulMemory.interactions,
+        emergenciesHelped: this.state.rahulMemory.emergenciesHelped,
+        ignoredRahul:
+          this.state.rahulMemory.invitationsDeclined + this.state.rahulMemory.emergencyIgnores,
+        invitationsAccepted: this.state.rahulMemory.invitationsAccepted,
+        gamingSessions: this.state.rahulMemory.gamingSessions,
+        socialSessions: this.state.rahulMemory.socialSessions,
+        helpAccepted: this.state.rahulMemory.helpAccepted,
+        studySessions: this.state.rahulMemory.studySessions,
+      },
     };
 
-    const event = await fetchRoommateEvent(context);
+    const event = await fetchRoommateEvent(context, controller.signal);
 
     if (
       !this.running ||
@@ -652,18 +758,94 @@ export class GameEngine {
     }
 
     this.state.aiLoading = false;
+    this.roommateRequestController = null;
     this.state.roommateCooldown = 20;
-    this.state.roommateApproachTimer = 52 + Math.random() * 20;
+    this.state.roommateApproachTimer = 78 + Math.random() * 25;
+    this.state.rahulMemory.interactions += 1;
 
     this.state.activeDialog = {
       type: 'roommate',
-      event,
+      event: {
+        ...event,
+        choices: event.choices.map((choice, index) => ({
+          ...choice,
+          effects: event.source === 'ai'
+            ? AI_ROOMMATE_EFFECTS[index]
+            : { ...choice.effects, mood: choice.effects.mood ?? 1 },
+        })),
+      },
       selectedChoice: null,
     };
     this.state.phase = 'dialog';
     this.keys.clear();
     this.state.player.isMoving = false;
     audioService.play('notify');
+    this.emitHud(true);
+  }
+
+  invalidateRoommateRequest() {
+    this.requestToken += 1;
+    this.roommateRequestController?.abort();
+    this.roommateRequestController = null;
+    if (this.state) this.state.aiLoading = false;
+  }
+
+  cancelRoommateRequest() {
+    if (!this.state.aiLoading) return;
+
+    this.invalidateRoommateRequest();
+    this.state.roommate.mode = 'idle';
+    this.state.roommate.waitTimer = 1.5;
+    this.state.roommate.bubbleText = null;
+    this.state.roommate.bubbleTimer = 0;
+    this.setToast('Rahul conversation cancelled. You can keep playing.', 'hint', 2);
+    this.updateNearby();
+    this.emitHud(true);
+  }
+
+  triggerHostelEmergency() {
+    const s = this.state;
+    if (s.emergencyTriggered || !s.studyStarted) return;
+
+    s.emergencyTriggered = true;
+    s.emergencyTriggerTimer = null;
+    s.emergencyStatus = 'active';
+    s.objective = 'URGENT: Help Rahul resolve the hostel emergency.';
+    s.roommateCooldown = 0;
+    s.roommateApproachTimer = 0;
+    wakeRahulIfNeeded(s.roommate);
+    s.roommate.mode = 'approach';
+    s.roommate.bubbleText = 'Bro... I need your help!';
+    s.roommate.bubbleTimer = 4;
+    audioService.play('knock');
+    audioService.play('warn');
+    this.setToast('HOSTEL EMERGENCY — Rahul needs help contacting the warden!', 'warn', 5);
+    this.updateNearby();
+    this.emitHud(true);
+  }
+
+  openHostelEmergencyDialog() {
+    const isReminder = this.state.emergencyIgnored;
+    this.state.rahulMemory.interactions += 1;
+    audioService.play('notify');
+    this.state.roommate.mode = 'worried';
+    this.state.roommate.bubbleText = isReminder ? 'Please, it is still unresolved!' : 'I am really worried...';
+    this.state.roommate.bubbleTimer = 4;
+    this.state.activeDialog = {
+      type: 'emergency',
+      event: {
+        title: 'Hostel Emergency',
+        situation: 'Rahul looks worried: his friend is locked out of the hostel late in the evening and urgently needs the warden.',
+        dialogue: isReminder
+          ? 'I know you are busy, but my friend is still locked out. Can you help me reach the warden?'
+          : 'Bro, my friend got locked out late tonight. We need to contact the hostel warden urgently.',
+        choices: HOSTEL_EMERGENCY_CHOICES,
+      },
+      selectedChoice: null,
+    };
+    this.state.phase = 'dialog';
+    this.keys.clear();
+    this.state.player.isMoving = false;
     this.emitHud(true);
   }
 
@@ -679,6 +861,9 @@ export class GameEngine {
       applyStatEffects(this.state, choice.effects);
       this.state.totalInteractions += 1;
       this.state.phoneChecks += 1;
+      if (choice.id === 'scroll_reels' || choice.id === 'talk_girlfriend') {
+        this.state.activityStats.distractionsAccepted += 1;
+      }
       this.recordHistory(`Phone: ${choice.label}`);
 
       this.spawnPopup(
@@ -705,6 +890,13 @@ export class GameEngine {
       audioService.play('button');
       applyStatEffects(this.state, choice.effects);
       this.state.totalInteractions += 1;
+      if (FRIEND_DISTRACTION_CHOICES.has(choice.id)) {
+        this.state.activityStats.distractionsAccepted += 1;
+        if (choice.id === 'play_match') this.state.rahulMemory.gamingSessions += 1;
+        if (choice.id === 'play_match' || choice.id === 'chat_briefly' || choice.id === 'talk_in_room') {
+          this.state.rahulMemory.socialSessions += 1;
+        }
+      }
       this.recordHistory(`Friend ${dialog.friendName}: ${choice.label}`);
 
       const fx = choice.effects;
@@ -721,6 +913,46 @@ export class GameEngine {
       return;
     }
 
+    if (dialog.type === 'emergency') {
+      const choice = dialog.event.choices.find((c) => c.id === choiceId);
+      if (!choice) return;
+
+      audioService.play('button');
+      applyStatEffects(this.state, choice.effects);
+      this.state.totalInteractions += 1;
+      this.recordHistory(`Hostel Emergency: ${choice.label}`);
+
+      if (choice.id === 'ignore_emergency') {
+        this.state.rahulMemory.emergencyIgnores += 1;
+        this.state.emergencyIgnored = true;
+        this.state.rahulBond = Math.max(0, this.state.rahulBond - 8);
+        this.state.roommate.bubbleText = 'He is still locked out...';
+        this.state.roommate.bubbleTimer = 4;
+      } else {
+        this.state.rahulMemory.emergenciesHelped += 1;
+        this.state.emergencyStatus = 'resolved';
+        this.state.objective = OBJECTIVE_TEXT;
+        this.state.roommate.mode = 'talking';
+        this.state.roommate.bubbleText =
+          choice.id === 'contact_warden' ? 'Thanks for helping, bro.' : 'Glad we got him inside.';
+        this.state.roommate.bubbleTimer = 4;
+        if (choice.id === 'contact_warden') {
+          this.state.rahulBond = Math.min(100, this.state.rahulBond + 10);
+        }
+        audioService.play('notify');
+      }
+
+      dialog.selectedChoice = choice;
+      this.spawnPopup(
+        this.state.player.x + 11,
+        this.state.player.y - 10,
+        choice.id === 'ignore_emergency' ? '-12 Mood' : 'Emergency Resolved',
+        choice.id === 'ignore_emergency' ? '#ff8a75' : '#7de372'
+      );
+      this.emitHud(true);
+      return;
+    }
+
     if (dialog.type === 'roommate') {
       const choice = dialog.event.choices.find((c) => c.id === choiceId);
       if (!choice) return;
@@ -728,6 +960,7 @@ export class GameEngine {
       audioService.play('button');
       applyStatEffects(this.state, choice.effects);
       this.state.totalInteractions += 1;
+      this.recordRahulMemoryChoice(dialog.event, choice);
       this.recordHistory(`Rahul (${dialog.event.title}): ${choice.label}`);
 
       const fx = choice.effects;
@@ -757,9 +990,26 @@ export class GameEngine {
     audioService.play('button');
     const dialog = this.state.activeDialog;
 
+    if (dialog?.type === 'phone' && this.state.phoneDialogStartedAt !== null) {
+      this.state.activityStats.phoneSeconds += Math.max(
+        0,
+        this.state.elapsed - this.state.phoneDialogStartedAt
+      );
+      this.state.phoneDialogStartedAt = null;
+    }
+
     if (dialog?.type === 'roommate') {
       this.state.roommate.mode = 'idle';
       this.state.roommate.waitTimer = 2.0;
+    } else if (dialog?.type === 'emergency') {
+      if (this.state.emergencyStatus === 'active') {
+        this.state.roommate.mode = 'approach';
+        this.state.roommate.bubbleText = 'Please, it is still unresolved!';
+        this.state.roommate.bubbleTimer = 4;
+      } else {
+        this.state.roommate.mode = 'idle';
+        this.state.roommate.waitTimer = 2;
+      }
     } else if (dialog?.type === 'friend' && this.state.friend) {
       this.state.friend.mode = 'hangout';
       this.state.friend.stayTimer = Math.min(this.state.friend.stayTimer, 9);
@@ -784,6 +1034,20 @@ export class GameEngine {
     if (this.state.interactionHistory.length > 10) {
       this.state.interactionHistory.shift();
     }
+  }
+
+  recordRahulMemoryChoice(event, choice) {
+    const memory = this.state.rahulMemory;
+    const action = getRoommateMemoryAction(event, choice);
+
+    if (action === 'accept_invitation' || action === 'socialise' || action === 'game') {
+      memory.invitationsAccepted += 1;
+      this.state.activityStats.distractionsAccepted += 1;
+    }
+    if (action === 'decline_invitation') memory.invitationsDeclined += 1;
+    if (action === 'accept_help') memory.helpAccepted += 1;
+    if (action === 'game') memory.gamingSessions += 1;
+    if (action === 'socialise' || action === 'game') memory.socialSessions += 1;
   }
 
   spawnPopup(x, y, text, color) {
@@ -813,6 +1077,10 @@ export class GameEngine {
 
     // Universal ESC cancellation for ALL open interaction menus/dialogs!
     if (code === 'Escape') {
+      if (this.state.aiLoading) {
+        this.cancelRoommateRequest();
+        return;
+      }
       if (this.state.phase === 'dialog') {
         this.closeDialog(!this.state.activeDialog?.selectedChoice);
         return;
@@ -887,7 +1155,7 @@ export class GameEngine {
         );
         if (fr.leftRoom) {
           this.state.friend = null;
-          this.state.friendVisitTimer = 68 + Math.random() * 20;
+          this.state.friendVisitTimer = 88 + Math.random() * 24;
         }
       }
       this.checkEndConditions();
@@ -899,28 +1167,37 @@ export class GameEngine {
 
     // Rahul AI movement (never interrupts when a friend is actively talking!)
     const canRahulApproach =
+      this.state.emergencyStatus !== 'active' &&
       !this.state.aiLoading &&
       !this.state.friend &&
       this.state.roommateCooldown <= 0 &&
-      this.state.remainingTime > 25 &&
+      this.state.remainingTime > ROOMMATE_EVENT_CUTOFF_SECONDS &&
       this.state.roommateApproachTimer <= 0 &&
       this.state.roommate.mode !== 'sleeping' &&
       this.state.roommate.mode !== 'on_phone_bed';
 
+    const emergencyApproach =
+      this.state.emergencyStatus === 'active' &&
+      this.state.roommate.mode !== 'approach' &&
+      this.state.roommate.mode !== 'worried';
     const rahulStatus = updateRoommateMovement(
       this.state.roommate,
       this.state.player,
       dt,
-      canRahulApproach,
+      this.state.emergencyStatus === 'active' ? emergencyApproach : canRahulApproach,
       true
     );
 
-    if (rahulStatus.arrivedAtPlayer && !this.state.aiLoading) {
+    if (rahulStatus.arrivedAtPlayer && this.state.emergencyStatus === 'active') {
+      this.state.roommate.mode = 'worried';
+      this.state.roommate.bubbleText = 'Please, I need your help!';
+      this.state.roommate.bubbleTimer = 4;
+    } else if (rahulStatus.arrivedAtPlayer && !this.state.aiLoading) {
       this.triggerRoommateEvent(true);
     }
 
     // Occasional visiting friend spawning & lifecycle
-    if (!this.state.friend && this.state.remainingTime > 35) {
+    if (!this.state.friend && this.state.remainingTime > FRIEND_EVENT_CUTOFF_SECONDS) {
       this.state.friendVisitTimer -= dt;
       if (this.state.friendVisitTimer <= 0) {
         this.state.friend = createVisitingFriend(this.friendSpawnCount++);
@@ -937,14 +1214,20 @@ export class GameEngine {
         this.state.roommate,
         this.state.player,
         dt,
-        !this.state.aiLoading && this.state.remainingTime > 25
+        !this.state.aiLoading &&
+          this.state.emergencyStatus !== 'active' &&
+          this.state.remainingTime > ROOMMATE_EVENT_CUTOFF_SECONDS
       );
-      if (fr.arrivedAtPlayer && !this.state.aiLoading) {
+      if (
+        fr.arrivedAtPlayer &&
+        !this.state.aiLoading &&
+        this.state.emergencyStatus !== 'active'
+      ) {
         this.openFriendDialog(true);
       } else if (fr.leftRoom) {
         this.setToast(`${this.state.friend.label} left Room 204.`, 'hint', 2.4);
         this.state.friend = null;
-        this.state.friendVisitTimer = 68 + Math.random() * 20;
+        this.state.friendVisitTimer = 88 + Math.random() * 24;
       }
     }
 
@@ -1009,9 +1292,16 @@ export class GameEngine {
       s.roommateApproachTimer = Math.max(0, s.roommateApproachTimer - dt);
     }
 
+    if (s.studyStarted && !s.emergencyTriggered && s.emergencyTriggerTimer !== null) {
+      s.emergencyTriggerTimer = Math.max(0, s.emergencyTriggerTimer - dt);
+      if (s.emergencyTriggerTimer <= 0 && !s.aiLoading) {
+        this.triggerHostelEmergency();
+      }
+    }
+
     s.nextPhonePingTimer -= dt;
     if (s.nextPhonePingTimer <= 0) {
-      s.nextPhonePingTimer = 36 + Math.random() * 18;
+      s.nextPhonePingTimer = 56 + Math.random() * 20;
       if (s.unreadPhoneAlerts < 3) {
         s.unreadPhoneAlerts += 1;
         audioService.play('notify');
@@ -1027,6 +1317,10 @@ export class GameEngine {
       this.state.roommate,
       this.state.friend
     );
+    if (this.state.emergencyStatus === 'active' && this.state.nearbyObject?.type === 'rahul') {
+      this.state.nearbyObject.prompt = 'Press E to hear about the emergency';
+      this.state.nearbyObject.hint = 'Rahul needs your help';
+    }
   }
 
   updateVisualEffects(dt) {
@@ -1056,12 +1350,31 @@ export class GameEngine {
     const completed = this.state.stats.productivity >= STAT_LIMITS.max;
     const outOfTime = this.state.remainingTime <= 0;
 
+    if (completed && this.state.assignmentCompletedBeforeDeadline === null) {
+      this.state.assignmentCompletedBeforeDeadline = this.state.remainingTime > 0;
+    } else if (outOfTime && this.state.assignmentCompletedBeforeDeadline === null) {
+      this.state.assignmentCompletedBeforeDeadline = false;
+    }
+
+    if (completed && this.state.studyStarted && !this.state.emergencyTriggered) {
+      this.triggerHostelEmergency();
+      return;
+    }
+    if (completed && this.state.emergencyStatus === 'active') return;
+
     if (completed || outOfTime) {
+      if (this.state.phoneDialogStartedAt !== null) {
+        this.state.activityStats.phoneSeconds += Math.max(
+          0,
+          this.state.elapsed - this.state.phoneDialogStartedAt
+        );
+        this.state.phoneDialogStartedAt = null;
+      }
       const ending = evaluateEnding(this.state);
       this.state.ending = ending;
       this.state.currentAction = null;
       this.state.activeDialog = null;
-      this.state.aiLoading = false;
+      this.invalidateRoommateRequest();
       this.state.phase = 'gameover';
       this.keys.clear();
       this.state.player.isMoving = false;
@@ -1094,6 +1407,8 @@ export class GameEngine {
           ? 'On Phone'
           : null,
       aiLoading: s.aiLoading,
+      emergencyStatus: s.emergencyStatus,
+      rahulBond: s.rahulBond,
       activeDialog: s.activeDialog,
       ending: s.ending,
       nearby: s.nearbyObject

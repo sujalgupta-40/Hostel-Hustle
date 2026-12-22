@@ -22,19 +22,19 @@ export default function MainMenu({ onPlay }) {
             </div>
             <div className="howto-box">
               <strong>Study Table</strong>
-              Boosts Productivity (0 to 100%). Uses Energy, Focus &amp; time.
+              Boosts Productivity (0 to 100%), but uses Energy, Focus, Mood &amp; time. Low stats slow progress.
             </div>
             <div className="howto-box">
               <strong>Bed &amp; Food Table</strong>
-              Sleep restores big Energy (-22s). Chai &amp; Maggi restore Energy &amp; Focus (-12s).
+              Sleep restores Energy &amp; Mood. Chai and Maggi recover Energy, Focus &amp; Mood.
             </div>
             <div className="howto-box">
               <strong>Phone &amp; Door</strong>
-              Phone gives helpful tips or distracting reels. Door summons Rahul (AI roommate)!
+              Phone gives helpful tips or distracting reels. Door summons Rahul!
             </div>
           </div>
           <p className="menu-copy">
-            Reach <strong>100% Productivity</strong> before the 5:00 timer hits zero.
+            Reach <strong>100% Productivity</strong> before the 10:00 timer hits zero.
             Keep Energy ≥ 25 and Focus ≥ 20 to earn the <strong>Academic Weapon</strong> ending.
           </p>
           <div className="menu-actions menu-actions--row">

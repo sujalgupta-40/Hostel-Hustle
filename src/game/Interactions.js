@@ -192,9 +192,9 @@ export function computeStudyOutcome(state) {
   const realDuration = Number((cfg.baseDuration * durationScale).toFixed(2));
   const gameTimeCost = Math.round(cfg.baseGameTimeCost * durationScale);
 
-  const energyCost = state.stats.focus < 30 ? 17 : 14;
-  const focusCost = state.studyStreak >= 2 ? 15 : 12;
-  const moodCost = state.stats.energy < 30 ? 7 : 4;
+  const energyCost = state.stats.focus < 30 ? 12 : 10;
+  const focusCost = state.studyStreak >= 2 ? 11 : 9;
+  const moodCost = state.stats.energy < 30 ? 5 : 3;
 
   return {
     efficiency,
@@ -217,6 +217,14 @@ export function canStartAction(type, state) {
   }
 
   if (type === 'study') {
+    if (state.emergencyStatus === 'active') {
+      return {
+        ok: false,
+        message: 'Rahul needs your help first. Resolve the hostel emergency before studying.',
+        popup: 'Emergency Active',
+      };
+    }
+
     if (state.stats.energy < 8) {
       return {
         ok: false,

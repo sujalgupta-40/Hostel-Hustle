@@ -38,7 +38,7 @@ export default function InteractionPrompt({ nearby, toast, phase }) {
         </span>
         <span className="key-item">
           <kbd className="keycap">ESC</kbd>
-          <span>Pause</span>
+          <span>Cancel / Pause</span>
         </span>
       </div>
     </footer>

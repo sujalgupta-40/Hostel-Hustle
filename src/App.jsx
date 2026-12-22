@@ -26,6 +26,8 @@ export default function App() {
     currentActionLabel: null,
     visitorName: null,
     rahulStatus: null,
+    emergencyStatus: 'inactive',
+    rahulBond: 50,
     aiLoading: false,
     activeDialog: null,
     ending: null,
@@ -111,6 +113,8 @@ export default function App() {
             currentActionLabel={hud.currentActionLabel}
             visitorName={hud.visitorName}
             rahulStatus={hud.rahulStatus}
+            emergencyStatus={hud.emergencyStatus}
+            rahulBond={hud.rahulBond}
             aiLoading={hud.aiLoading}
           />
         )}

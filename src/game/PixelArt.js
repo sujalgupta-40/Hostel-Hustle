@@ -777,6 +777,7 @@ function drawStudentSprite(ctx, char, options, elapsed) {
     isTyping = false,
     isCooking = false,
     eatingItem = null,
+    worried = false,
   } = options;
 
   const fx = Math.round(char.x + char.width / 2);
@@ -833,6 +834,11 @@ function drawStudentSprite(ctx, char, options, elapsed) {
       box(ctx, dx - 7, dy + 12 - lift, 9, 9, C.cream, C.outline);
       px(ctx, dx - 5, dy + 14 - lift, 5, 4, '#9e572b');
     }
+  } else if (worried) {
+    box(ctx, dx - 1, dy + 15, 5, 8, shirtShade, C.outline);
+    box(ctx, dx + 21, dy + 15, 5, 8, shirtShade, C.outline);
+    px(ctx, dx - 1, dy + 13, 5, 3, skin);
+    px(ctx, dx + 21, dy + 13, 5, 3, skin);
   } else {
     const arm = Math.round(cycle * 2);
     box(ctx, dx, dy + 17 - arm, 5, 10, shirtShade, C.outline);
@@ -868,7 +874,14 @@ function drawStudentSprite(ctx, char, options, elapsed) {
     px(ctx, dx + 16, dy + 10 + eatNod, 2, 3, C.outline);
     px(ctx, dx + 6, dy + 13 + eatNod, 3, 2, '#e8907e');
     px(ctx, dx + 17, dy + 13 + eatNod, 3, 2, '#e8907e');
-    px(ctx, dx + 11, dy + 14 + eatNod, 4, 1, '#9e5c4a');
+    if (worried) {
+      px(ctx, dx + 7, dy + 8 + eatNod, 4, 1, '#4b3028');
+      px(ctx, dx + 15, dy + 8 + eatNod, 4, 1, '#4b3028');
+      px(ctx, dx + 11, dy + 14 + eatNod, 4, 2, '#9e5c4a');
+      px(ctx, dx + 23, dy + 4 + eatNod, 2, 3, '#78c7ff');
+    } else {
+      px(ctx, dx + 11, dy + 14 + eatNod, 4, 1, '#9e5c4a');
+    }
   }
 }
 
@@ -958,6 +971,7 @@ function drawRahul(ctx, state) {
       hairMain: '#261a18',
       hairHi: '#4a332d',
       skin: '#e6b085',
+      worried: state.emergencyStatus === 'active',
     },
     state.elapsed
   );
@@ -1040,7 +1054,7 @@ function drawInteractionHighlight(ctx, obj, state) {
   ctx.strokeRect(Math.round(x - 2), Math.round(y - 2), Math.round(width + 4), Math.round(height + 4));
   ctx.restore();
 
-  const label = obj.type === 'rahul' && state.aiLoading ? 'Rahul is thinking...' : obj.prompt;
+  const label = obj.prompt;
 
   ctx.save();
   ctx.font = 'bold 11px "Cascadia Mono", Consolas, monospace';

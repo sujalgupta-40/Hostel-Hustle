@@ -4,13 +4,14 @@
  * - Uses a fast timeout so slow APIs never freeze gameplay.
  * - Seamlessly falls back to rich, context-aware local roommate events.
  */
+import { TOTAL_TIME_SECONDS } from '../game/GameState.js';
 
 const AI_TIMEOUT_MS = 4500;
 
 const LOCAL_EVENTS = [
   {
     id: 'canteen_run',
-    tags: ['general', 'hungry', 'low_energy'],
+    tags: ['general', 'hungry', 'low_energy', 'invitation'],
     title: 'Canteen Expedition',
     situation: 'Rahul bursts in wearing flip-flops and holding his hostel keys.',
     dialogue: 'Bro! Everyone is going to the canteen for samosas and chai. Come with us!',
@@ -70,7 +71,7 @@ const LOCAL_EVENTS = [
   },
   {
     id: 'gaming_invite',
-    tags: ['general', 'low_focus'],
+    tags: ['general', 'low_focus', 'invitation'],
     title: 'Rank Push Emergency',
     situation: 'Rahul holds up two earphones and whispers urgently from the doorway.',
     dialogue: 'Why are you studying so much? Our squad needs ONE more player. Come play!',
@@ -160,7 +161,7 @@ const LOCAL_EVENTS = [
   },
   {
     id: 'midnight_playlist',
-    tags: ['low_energy', 'general'],
+    tags: ['low_energy', 'general', 'invitation'],
     title: 'Speaker Check Incident',
     situation: 'A bass-heavy hostel remix faintly vibrates through the door.',
     dialogue: 'Rate this playlist out of 10 bro! Also should I keep playing it or grab headphones?',
@@ -223,24 +224,43 @@ const LOCAL_EVENTS = [
 function selectContextualFallback(context, usedIds) {
   const candidates = LOCAL_EVENTS.filter((event) => !usedIds.has(event.id));
   const pool = candidates.length > 0 ? candidates : LOCAL_EVENTS;
+  const memory = context.rahulMemory || {};
 
   const scored = pool.map((event) => {
     let score = Math.random() * 2;
     if (context.energy < 35 && event.tags.includes('low_energy')) score += 4;
     if (context.focus < 35 && event.tags.includes('low_focus')) score += 4;
-    if (context.remainingTime < 100 && event.tags.includes('urgent')) score += 4;
+    if (context.remainingTime < TOTAL_TIME_SECONDS / 3 && event.tags.includes('urgent')) score += 4;
     if (context.productivity > 55 && event.tags.includes('high_progress')) score += 3;
+    if (memory.invitationsAccepted >= 2 && event.tags.includes('invitation')) score += 3;
     return { event, score };
   });
 
   scored.sort((a, b) => b.score - a.score);
   const chosen = scored[0].event;
 
-  return {
+  const result = {
     ...chosen,
     source: 'fallback',
     choices: chosen.choices.map((c) => ({ ...c, effects: { ...c.effects } })),
   };
+
+  const ignoredRahul = memory.ignoredRahul || 0;
+  let memoryLine = '';
+  if (ignoredRahul >= 2) {
+    memoryLine = ' No pressure if you are busy again, bro.';
+  } else if (memory.emergenciesHelped > 0) {
+    memoryLine = ' I still owe you for helping me out earlier.';
+  } else if (memory.invitationsAccepted >= 2) {
+    memoryLine = ' I know you are always up for a quick hangout.';
+  } else if (memory.studySessions >= 4) {
+    memoryLine = ' You have been putting in serious work lately.';
+  } else if (context.energy < 28 || context.focus < 28) {
+    memoryLine = ' You look exhausted — maybe take a breather.';
+  }
+
+  if (memoryLine) result.dialogue = `${result.dialogue}${memoryLine}`;
+  return result;
 }
 
 function isValidEvent(data) {
@@ -263,8 +283,14 @@ export function resetRoommateHistory() {
   usedFallbackIds.clear();
 }
 
-export async function fetchRoommateEvent(context) {
+export async function fetchRoommateEvent(context, signal) {
   const controller = new AbortController();
+  const abortRequest = () => controller.abort();
+  if (signal?.aborted) {
+    controller.abort();
+  } else {
+    signal?.addEventListener('abort', abortRequest, { once: true });
+  }
   const timeoutId = window.setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
 
   try {
@@ -294,5 +320,6 @@ export async function fetchRoommateEvent(context) {
     return fallback;
   } finally {
     window.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', abortRequest);
   }
 }

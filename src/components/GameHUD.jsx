@@ -86,9 +86,11 @@ export default function GameHUD({
   currentActionLabel,
   visitorName,
   rahulStatus,
+  emergencyStatus,
+  rahulBond,
   aiLoading,
 }) {
-  const urgent = remainingTime <= 45;
+  const urgent = remainingTime <= TOTAL_TIME_SECONDS * 0.15;
   const effColor = studyEfficiency >= 70 ? '#4e9e4c' : studyEfficiency >= 45 ? '#d9822b' : '#d45a44';
 
   return (
@@ -137,13 +139,23 @@ export default function GameHUD({
               Rahul: {rahulStatus}
             </span>
           )}
+          {rahulBond !== undefined && (
+            <span className="status-pill status-pill--bond">Rahul Bond: {rahulBond}</span>
+          )}
+          {emergencyStatus !== 'inactive' && (
+            <span
+              className={`status-pill status-pill--emergency${emergencyStatus === 'active' ? ' status-pill--emergency-active' : ''}`}
+            >
+              Emergency: {emergencyStatus === 'active' ? 'Active' : 'Resolved'}
+            </span>
+          )}
           {visitorName && (
             <span className="status-pill" style={{ background: '#479458', color: '#fff5e3' }}>
               Visitor: {visitorName}
             </span>
           )}
           {aiLoading && (
-            <span className="status-pill status-pill--loading">Rahul is typing...</span>
+            <span className="status-pill status-pill--loading">Rahul thinking · ESC cancels</span>
           )}
         </div>
       </div>

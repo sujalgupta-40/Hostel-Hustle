@@ -20,14 +20,14 @@ export const INITIAL_STATS = {
   productivity: 0,
 };
 
-export const TOTAL_TIME_SECONDS = 300; // 5:00 minutes
+export const TOTAL_TIME_SECONDS = 600; // 10:00 minutes
 
-// Faster, balanced survival drains
+// Slower passive drains leave room for active recovery and focused study.
 export const PASSIVE_DRAIN = {
-  energyPerSec: 0.42,
-  focusPerSec: 0.55,
-  moodPerSec: 0.30,
-  stressMoodExtraPerSec: 0.25, // Added when Energy or Focus < 30
+  energyPerSec: 0.30,
+  focusPerSec: 0.40,
+  moodPerSec: 0.22,
+  stressMoodExtraPerSec: 0.18, // Added when Energy or Focus < 30
 };
 
 export const OBJECTIVE_TEXT = 'Complete your assignment before the deadline.';
@@ -56,13 +56,13 @@ export const ACTION_CONFIG = {
   cook_maggi: {
     realDuration: 2.8,
     gameTimeCost: 16,
-    energyCost: 4,
+    energyCost: 3,
     label: 'Cooking Maggi...',
   },
   cook_chai: {
     realDuration: 2.2,
     gameTimeCost: 10,
-    energyCost: 3,
+    energyCost: 2,
     label: 'Brewing Chai...',
   },
   eat_maggi: {
@@ -86,7 +86,7 @@ export const ACTION_CONFIG = {
 export const ENDING_TYPES = {
   ACADEMIC_WEAPON: 'ACADEMIC_WEAPON',
   BARELY_SURVIVED: 'BARELY_SURVIVED',
-  HOSTEL_DISASTER: 'HOSTEL_DISASTER',
+  PROFESSIONAL_PROCRASTINATOR: 'PROFESSIONAL_PROCRASTINATOR',
 };
 
 export const ENDING_META = {
@@ -98,16 +98,16 @@ export const ENDING_META = {
     tone: 'win',
   },
   [ENDING_TYPES.BARELY_SURVIVED]: {
-    kicker: 'SUBMITTED · ZERO SLEEP',
+    kicker: 'DEADLINE REPORT · CLOSE CALL',
     title: 'BARELY SURVIVED',
-    subtitle: 'Assignment uploaded at the buzzer on fumes and Maggi broth.',
-    flavor: 'You hit 100% with twitching eyes and a warm laptop. Nobody asks how clean the citations are — it is IN.',
+    subtitle: 'So close. The deadline arrived before the final paragraph.',
+    flavor: 'The draft had potential, the clock had other plans. Rahul recommends fewer side quests next time.',
     tone: 'mixed',
   },
-  [ENDING_TYPES.HOSTEL_DISASTER]: {
+  [ENDING_TYPES.PROFESSIONAL_PROCRASTINATOR]: {
     kicker: 'DEADLINE MISSED',
-    title: 'HOSTEL DISASTER',
-    subtitle: 'Midnight struck before the final paragraph existed.',
+    title: 'PROFESSIONAL PROCRASTINATOR',
+    subtitle: 'The deadline arrived while the assignment was still warming up.',
     flavor: 'The portal locked. Rahul leans back on his bed and asks: "Bro... Maggi round two?" College strikes again.',
     tone: 'lose',
   },
@@ -124,16 +124,42 @@ export function createInitialGameData(phase = 'menu') {
     interruptions: 0,
     phoneChecks: 0,
     unreadPhoneAlerts: 1,
-    nextPhonePingTimer: 32,
+    nextPhonePingTimer: 58,
     preparedFood: {
       maggi: false,
       chai: false,
     },
     currentAction: null,
     studyEfficiency: 1,
-    roommateApproachTimer: 44,
+    roommateApproachTimer: 68,
     roommateCooldown: 0,
-    friendVisitTimer: 36,
+    studyStarted: false,
+    emergencyTriggerTimer: null,
+    emergencyTriggered: false,
+    emergencyStatus: 'inactive',
+    emergencyIgnored: false,
+    rahulBond: 50,
+    rahulMemory: {
+      interactions: 0,
+      emergenciesHelped: 0,
+      emergencyIgnores: 0,
+      invitationsAccepted: 0,
+      invitationsDeclined: 0,
+      gamingSessions: 0,
+      socialSessions: 0,
+      helpAccepted: 0,
+      studySessions: 0,
+    },
+    activityStats: {
+      studySeconds: 0,
+      phoneSeconds: 0,
+      restingSeconds: 0,
+      eatingSeconds: 0,
+      distractionsAccepted: 0,
+    },
+    phoneDialogStartedAt: null,
+    assignmentCompletedBeforeDeadline: null,
+    friendVisitTimer: 58,
     aiLoading: false,
     activeDialog: null, // { type: 'roommate' | 'phone' | 'kitchen' | 'friend', ... }
     interactionHistory: [],
@@ -157,14 +183,24 @@ export function evaluateEnding(state) {
   const { stats, remainingTime, totalInteractions, interruptions } = state;
   const completed = stats.productivity >= STAT_LIMITS.max;
 
-  let type = ENDING_TYPES.HOSTEL_DISASTER;
-  if (completed) {
-    if (stats.energy >= 25 && stats.focus >= 20) {
-      type = ENDING_TYPES.ACADEMIC_WEAPON;
-    } else {
-      type = ENDING_TYPES.BARELY_SURVIVED;
-    }
+  const type = completed
+    ? ENDING_TYPES.ACADEMIC_WEAPON
+    : stats.productivity >= 70
+      ? ENDING_TYPES.BARELY_SURVIVED
+      : ENDING_TYPES.PROFESSIONAL_PROCRASTINATOR;
+  const completedBeforeDeadline = completed
+    ? state.assignmentCompletedBeforeDeadline ?? remainingTime > 0
+    : false;
+  const endingMeta = { ...ENDING_META[type] };
+  if (completed && !completedBeforeDeadline) {
+    endingMeta.subtitle = 'Assignment completed as the clock ran out.';
+    endingMeta.flavor = 'A buzzer-beater finish. The assignment is done, but there was no time left to celebrate.';
   }
+  const rahulMemory = state.rahulMemory || {};
+  const activityStats = state.activityStats || {};
+  const ignoredRahul =
+    (rahulMemory.invitationsDeclined || 0) + (rahulMemory.emergencyIgnores || 0);
+  const rahulComment = getRahulFinalComment(state, rahulMemory, ignoredRahul);
 
   const productivityScore = Math.round(stats.productivity * 10);
   const timeBonus = Math.round(remainingTime * 4);
@@ -178,8 +214,17 @@ export function evaluateEnding(state) {
 
   return {
     type,
-    ...ENDING_META[type],
+    ...endingMeta,
     finalProductivity: Math.round(stats.productivity),
+    assignmentCompletedBeforeDeadline: completedBeforeDeadline,
+    studySeconds: Math.round(activityStats.studySeconds || 0),
+    phoneSeconds: Math.round(activityStats.phoneSeconds || 0),
+    restingSeconds: Math.round(activityStats.restingSeconds || 0),
+    eatingSeconds: Math.round(activityStats.eatingSeconds || 0),
+    rahulInteractions: rahulMemory.interactions || 0,
+    emergenciesHandled: rahulMemory.emergenciesHelped || 0,
+    distractionsAccepted: activityStats.distractionsAccepted || 0,
+    rahulComment,
     remainingEnergy: Math.round(stats.energy),
     remainingFocus: Math.round(stats.focus),
     remainingMood: Math.round(stats.mood ?? 50),
@@ -188,4 +233,26 @@ export function evaluateEnding(state) {
     interruptions,
     finalScore,
   };
+}
+
+function getRahulFinalComment(state, memory, ignoredRahul) {
+  if ((memory.emergenciesHelped || 0) > 0) {
+    return 'You had my back when my friend was locked out. I owe you one, bro.';
+  }
+  if (ignoredRahul >= 2) {
+    return 'I got the hint after a few tries. Good luck with that assignment, bro.';
+  }
+  if ((memory.invitationsAccepted || 0) >= 2) {
+    return 'Those canteen and hangout breaks were legendary. Same time next run?';
+  }
+  if ((memory.studySessions || 0) >= 4) {
+    return 'You put in serious work today. I knew you could pull it off, bro.';
+  }
+  if (state.stats.energy < 28 || state.stats.focus < 28) {
+    return 'You were running on fumes by the end. Next time, let me convince you to take a break.';
+  }
+  if ((memory.interactions || 0) > 0) {
+    return 'Room 204 was more fun with you around. Now please submit that assignment, bro.';
+  }
+  return 'Quiet run, bro. Next time, say hi before the deadline panic starts.';
 }

@@ -154,8 +154,361 @@
   color: var(--gold);
 }
 
+.daily-report-backdrop {
+  padding: clamp(6px, 1.5vw, 14px);
+}
+
+.daily-report-card {
+  width: min(100%, 700px);
+  max-height: 96%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 4px solid var(--border-ink);
+  box-shadow:
+    inset 0 4px 0 var(--bevel-light),
+    inset 0 -4px 0 var(--bevel-dark),
+    0 8px 0 rgba(10, 5, 6, 0.8);
+  padding: clamp(10px, 2vw, 18px);
+  animation: daily-report-enter 380ms steps(5, end) both;
+}
+
+.daily-report-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 5px 8px 2px;
+  scrollbar-color: var(--coral) var(--bg-panel-alt);
+}
+
+.daily-report-header {
+  text-align: center;
+  padding-bottom: 10px;
+}
+
+.daily-report-title {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-size: clamp(20px, 3.4vw, 30px);
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-shadow: 0 3px 0 #d5bc96;
+}
+
+.daily-report-heading {
+  margin: 3px 0 9px;
+  color: var(--teal-lo);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+}
+
+.daily-performance-title {
+  margin: 0;
+  color: var(--coral-lo);
+  font-size: clamp(17px, 2.8vw, 24px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.daily-performance-subtitle {
+  margin: 4px 0 0;
+  color: var(--ink-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.daily-report-section {
+  margin-top: 10px;
+  padding: 10px;
+  background: rgba(233, 213, 178, 0.66);
+  border: 2px solid #8a6850;
+}
+
+.daily-progress-section {
+  background: #2c1d1f;
+  border-color: #140c0d;
+  color: var(--ink-light);
+}
+
+.daily-section-heading,
+.daily-final-stat-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.daily-section-heading {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.daily-section-heading strong {
+  color: var(--gold);
+  font-size: 18px;
+}
+
+.daily-progress-track,
+.daily-final-stat-track {
+  height: 12px;
+  overflow: hidden;
+  background: #110b0c;
+  border: 2px solid #100809;
+}
+
+.daily-progress-track {
+  margin-top: 7px;
+}
+
+.daily-progress-fill {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(
+    90deg,
+    #74c768 0,
+    #74c768 8px,
+    #5ba94f 8px,
+    #5ba94f 12px
+  );
+  transition: width 950ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+.daily-deadline-result {
+  margin: 6px 0 0;
+  color: #e8d0ae;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.daily-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.daily-section-title span {
+  color: var(--ink-muted);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+}
+
+.daily-activity-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.daily-activity-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  background: rgba(245, 231, 206, 0.8);
+  border: 1px solid #b18b67;
+}
+
+.daily-activity-icon-wrap {
+  width: 27px;
+  height: 27px;
+  display: grid;
+  flex: 0 0 27px;
+  place-items: center;
+  background: #fff3dc;
+  border: 1px solid #8a6850;
+}
+
+.daily-activity-icon {
+  image-rendering: pixelated;
+}
+
+.daily-activity-label {
+  min-width: 0;
+  flex: 1;
+  color: var(--ink-muted);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.daily-activity-time {
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.daily-recap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.daily-recap-stat {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 7px;
+  background: var(--bg-dark-card);
+  border: 1px solid #140c0d;
+  color: #dfc39f;
+  font-size: 8px;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.daily-recap-stat strong {
+  color: var(--gold);
+  font-size: 19px;
+}
+
+.daily-final-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.daily-final-stat-heading {
+  margin-bottom: 5px;
+  color: var(--ink-muted);
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.daily-final-stat-heading strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.daily-final-stat-track {
+  height: 9px;
+  border-color: #7d604a;
+}
+
+.daily-final-stat-track span {
+  display: block;
+  height: 100%;
+  transform-origin: left center;
+  animation: daily-report-fill 700ms ease-out both;
+}
+
+.daily-rahul-comment {
+  margin: 10px 0 0;
+  padding: 9px 11px;
+  background: #e3cda9;
+  border-left: 4px solid var(--teal);
+}
+
+.daily-rahul-comment span {
+  color: var(--teal-lo);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.daily-rahul-comment p {
+  margin: 5px 0 0;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.daily-score {
+  margin: 8px 0 0;
+  color: var(--ink-muted);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-align: right;
+}
+
+.daily-score strong {
+  margin-left: 4px;
+  color: var(--coral-lo);
+  font-size: 14px;
+}
+
+.daily-report-actions {
+  flex: 0 0 auto;
+  padding-top: 9px;
+  border-top: 2px dashed #b18b67;
+}
+
+@keyframes daily-report-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes daily-report-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @media (max-width: 520px) {
   .howto-grid {
     grid-template-columns: 1fr;
+  }
+
+  .daily-report-card {
+    padding: 8px;
+  }
+
+  .daily-report-section {
+    padding: 8px;
+    margin-top: 7px;
+  }
+
+  .daily-activity-list {
+    grid-template-columns: 1fr;
+  }
+
+  .daily-activity-row {
+    padding: 4px 6px;
+  }
+
+  .daily-recap-stat {
+    padding: 5px;
+    font-size: 7px;
+  }
+
+  .daily-recap-stat strong {
+    font-size: 16px;
+  }
+
+  .daily-final-stats {
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .daily-report-card,
+  .daily-final-stat-track span {
+    animation: none;
+  }
+
+  .daily-progress-fill {
+    transition: none;
   }
 }
